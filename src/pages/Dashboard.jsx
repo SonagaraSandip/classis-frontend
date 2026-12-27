@@ -3,9 +3,15 @@ import { Link } from "react-router-dom";
 import LogoutButton from "./LogoutButton";
 import toast from "react-hot-toast";
 import API from "../api/api";
-import { buildClassWiseDataWithAbsent } from "../utils/pdfUtils";
+import {
+  buildClassWiseDataWithAbsent,
+  compareStudentsByRoll,
+  formatRollNumber,
+} from "../utils/pdfUtils";
 import { getGujaratiErrorMessage, gujaratiToast } from "../utils/gujaratiMessages";
 import { useStandards } from "../context/StandardContext";
+import { useOrg } from "../context/OrgContext";
+import OrgSwitcher from "../components/OrgSwitcher";
 import ManageStandardsModal from "../components/ManageStandardsModal";
 import InstallPwaBanner from "../components/InstallPwaBanner";
 import RecentTestHistory from "../components/RecentTestHistory";
@@ -15,10 +21,13 @@ import {
   Calendar,
   Users,
   BookOpen,
+  GraduationCap,
   Award,
   CheckCircle,
   XCircle,
   Download,
+  FileText,
+  Hash,
   Save,
   UserPlus,
   Layers,
@@ -28,6 +37,9 @@ import {
 } from "lucide-react";
 
 const Dashboard = () => {
+  const { orgType, orgConfig, buildPath } = useOrg();
+  const isSchool = orgType === "school";
+  const OrgIcon = isSchool ? GraduationCap : BookOpen;
   const { subjectsByStandard, standardNames } = useStandards();
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
 
@@ -46,6 +58,7 @@ const Dashboard = () => {
   const [previewData, setPreviewData] = useState({});
   const [savingMarks, setSavingMarks] = useState(false);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [downloadingBlankSheet, setDownloadingBlankSheet] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(false);
 
   // Recent 3 Test History & Preview Modal States 🕒
@@ -56,6 +69,36 @@ const Dashboard = () => {
 
   // In-memory caching for super-fast standard switching ⚡
   const studentsCacheRef = useRef({});
+  const marksInputRefs = useRef({});
+  const studentsRef = useRef(students);
+  const absentRef = useRef(absentByStudent);
+
+  useEffect(() => {
+    studentsRef.current = students;
+  }, [students]);
+
+  useEffect(() => {
+    absentRef.current = absentByStudent;
+  }, [absentByStudent]);
+
+  const handleMarkEnterNext = useCallback((currentStudentId) => {
+    const list = studentsRef.current;
+    const absentMap = absentRef.current;
+    const currentIdx = list.findIndex((s) => s._id === currentStudentId);
+    if (currentIdx === -1) return;
+
+    for (let i = currentIdx + 1; i < list.length; i++) {
+      const candidate = list[i];
+      if (!absentMap[candidate._id]) {
+        const el = marksInputRefs.current[candidate._id];
+        if (el) {
+          el.focus();
+          el.select?.();
+          return;
+        }
+      }
+    }
+  }, []);
 
   /* ---------------- FETCH STUDENTS WITH CACHE ---------------- */
   useEffect(() => {
@@ -73,14 +116,18 @@ const Dashboard = () => {
     setLoadingStudents(true);
     API.get(`/students?standard=${encodeURIComponent(standard)}`)
       .then((res) => {
-        studentsCacheRef.current[standard] = res.data;
-        setStudents(res.data);
+        const list = Array.isArray(res.data) ? [...res.data] : [];
+        if (isSchool) {
+          list.sort(compareStudentsByRoll);
+        }
+        studentsCacheRef.current[standard] = list;
+        setStudents(list);
       })
       .catch((err) =>
         toast.error(getGujaratiErrorMessage(err, gujaratiToast.studentLoadError))
       )
       .finally(() => setLoadingStudents(false));
-  }, [standard]);
+  }, [standard, isSchool]);
 
   useEffect(() => {
     setGlobalSubject("");
@@ -108,7 +155,7 @@ const Dashboard = () => {
           setPreviewData({});
           return;
         }
-        setPreviewData(buildClassWiseDataWithAbsent(res.data));
+        setPreviewData(buildClassWiseDataWithAbsent(res.data, orgType));
       } catch (err) {
         if (isMounted) {
           toast.error(getGujaratiErrorMessage(err, "પ્રીવ્યૂ લાવવામાં સમસ્યા આવી."));
@@ -120,7 +167,7 @@ const Dashboard = () => {
     return () => {
       isMounted = false;
     };
-  }, [testDate]);
+  }, [testDate, orgType]);
 
   /* ---------------- HANDLERS ---------------- */
   const handleMarkChange = useCallback((studentId, value) => {
@@ -279,7 +326,7 @@ const Dashboard = () => {
         `/marks/pdf-by-date?testDate=${encodeURIComponent(testDate)}`
       );
 
-      setPreviewData(buildClassWiseDataWithAbsent(previewRes.data));
+      setPreviewData(buildClassWiseDataWithAbsent(previewRes.data, orgType));
       setHistoryRefreshTrigger((prev) => prev + 1);
 
       toast.success(gujaratiToast.marksSaved);
@@ -316,7 +363,7 @@ const Dashboard = () => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Marks_${dateToUse}.pdf`;
+      a.download = `Marks_${orgType}_${dateToUse}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -335,6 +382,47 @@ const Dashboard = () => {
 
   const downloadPDF = () => {
     downloadPDFForDate(testDate);
+  };
+
+  const downloadBlankSheet = async () => {
+    if (!isSchool) return;
+    if (!standard) {
+      toast.error(gujaratiToast.selectStandard);
+      return;
+    }
+
+    const toastId = toast.loading(gujaratiToast.pdfGenerating);
+    setDownloadingBlankSheet(true);
+
+    try {
+      const params = new URLSearchParams({ standard });
+      if (testDate) params.set("testDate", testDate);
+      if (globalSubject) params.set("subject", globalSubject);
+      if (globalTotalMarks !== "") params.set("totalMarks", String(globalTotalMarks));
+
+      const response = await API.get(
+        `/pdf/school-blank-sheet?${params.toString()}`,
+        { responseType: "blob" }
+      );
+
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `BlankSheet_${standard}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      window.URL.revokeObjectURL(url);
+      toast.success(gujaratiToast.pdfSuccess, { id: toastId });
+    } catch (err) {
+      toast.error(getGujaratiErrorMessage(err, gujaratiToast.pdfError), {
+        id: toastId,
+      });
+    } finally {
+      setDownloadingBlankSheet(false);
+    }
   };
 
   const handleViewHistoryTest = (date) => {
@@ -357,54 +445,67 @@ const Dashboard = () => {
         <InstallPwaBanner />
 
         {/* Navigation & Header Bar */}
-        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-3.5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
             {/* Title & Brand */}
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <div className="h-11 w-11 rounded-2xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center flex-shrink-0">
-                  <BookOpen className="h-6 w-6" />
-                </div>
-                <div>
-                  <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                    માર્ક્સ એન્ટ્રી ડેશબોર્ડ
-                  </h1>
-                  <p className="text-slate-500 text-xs sm:text-sm">
-                    વર્ગ મુજબ ટેસ્ટના ગુણ અને હાજરી મેનેજ કરો
-                  </p>
-                </div>
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div
+                className={`h-10 w-10 sm:h-11 sm:w-11 rounded-2xl border flex items-center justify-center flex-shrink-0 ${
+                  isSchool
+                    ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                    : "bg-blue-50 text-blue-600 border-blue-100"
+                }`}
+              >
+                <OrgIcon className="h-5 w-5 sm:h-6 sm:w-6" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h1 className="text-[17px] sm:text-2xl font-extrabold text-slate-900 tracking-tight leading-snug break-words">
+                  {orgConfig.name}
+                </h1>
+                <p className="text-slate-500 text-xs sm:text-sm mt-1 leading-relaxed">
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded-md text-[10px] sm:text-[11px] font-bold border align-middle ${
+                      isSchool
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-blue-50 text-blue-700 border-blue-200"
+                    }`}
+                  >
+                    {orgConfig.labelGu}
+                  </span>
+                  માર્ક્સ એન્ટ્રી ડેશબોર્ડ • વર્ગ મુજબ ટેસ્ટના ગુણ અને હાજરી મેનેજ કરો
+                </p>
               </div>
             </div>
 
             {/* Quick Action Grid (2x2 on Mobile, 4-Across on Desktop) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full lg:w-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 w-full lg:w-auto flex-shrink-0">
               {/* Button 1: Standards & Subjects */}
               <button
                 type="button"
                 onClick={() => setIsManageModalOpen(true)}
-                className="h-11 px-3 inline-flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 text-indigo-700 border border-indigo-200/80 rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer touch-target whitespace-nowrap"
+                className="min-w-0 w-full h-11 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 text-indigo-700 border border-indigo-200/80 rounded-xl font-semibold text-xs md:text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer touch-target lg:whitespace-nowrap"
                 title="ધોરણ અને વિષય મેનેજ કરો"
               >
                 <Layers className="h-4 w-4 text-indigo-600 flex-shrink-0" />
-                <span>ધોરણ / વિષય</span>
+                <span className="truncate">ધોરણ / વિષય</span>
               </button>
 
               {/* Button 2: Add Student */}
               <Link
-                to="/add-student"
-                className="h-11 px-3 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-sm hover:shadow active:scale-[0.98] cursor-pointer touch-target whitespace-nowrap"
+                to={buildPath("add-student")}
+                className="min-w-0 w-full h-11 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl font-semibold text-xs md:text-sm transition-all shadow-sm hover:shadow active:scale-[0.98] cursor-pointer touch-target lg:whitespace-nowrap"
               >
                 <UserPlus className="h-4 w-4 flex-shrink-0" />
-                <span>વિદ્યાર્થી ઉમેરો</span>
+                <span className="truncate">વિદ્યાર્થી ઉમેરો</span>
               </Link>
 
               {/* Button 3: View Students List */}
               <Link
-                to="/students"
-                className="h-11 px-3 inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-200/90 rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer touch-target whitespace-nowrap"
+                to={buildPath("students")}
+                className="min-w-0 w-full h-11 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-200/90 rounded-xl font-semibold text-xs md:text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer touch-target lg:whitespace-nowrap"
               >
                 <Users className="h-4 w-4 text-blue-600 flex-shrink-0" />
-                <span>વિદ્યાર્થી યાદી</span>
+                <span className="truncate">વિદ્યાર્થી યાદી</span>
               </Link>
 
               {/* Button 4: Logout */}
@@ -535,7 +636,7 @@ const Dashboard = () => {
                   માર્ક્સ દાખલ કરવા માટે પહેલા વિદ્યાર્થીઓ ઉમેરો
                 </p>
                 <Link
-                  to="/add-student"
+                  to={buildPath("add-student")}
                   className="inline-flex items-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-sm"
                 >
                   <UserPlus className="h-4 w-4 mr-1.5" />
@@ -560,6 +661,15 @@ const Dashboard = () => {
                       key={student._id}
                       student={student}
                       index={index}
+                      isSchool={isSchool}
+                      inputRef={(el) => {
+                        if (el) {
+                          marksInputRefs.current[student._id] = el;
+                        } else {
+                          delete marksInputRefs.current[student._id];
+                        }
+                      }}
+                      onEnterNext={handleMarkEnterNext}
                       isAbsent={isAbsent}
                       isSpecial={isSpecial}
                       obtainedMarks={obtainedMarks}
@@ -622,6 +732,37 @@ const Dashboard = () => {
               )}
             </button>
           )}
+
+          {isSchool && standard && (
+            <button
+              type="button"
+              onClick={downloadBlankSheet}
+              disabled={downloadingBlankSheet}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center px-6 py-3.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl font-bold text-sm sm:text-base shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] transition-all cursor-pointer touch-target"
+            >
+              {downloadingBlankSheet ? (
+                <>
+                  <div className="h-4 w-4 border-2 border-slate-700 border-t-transparent rounded-full animate-spin mr-2" />
+                  શીટ બની રહી છે...
+                </>
+              ) : (
+                <>
+                  <FileText className="h-5 w-5 mr-2 text-slate-700" />
+                  ખાલી શીટ ડાઉનલોડ
+                </>
+              )}
+            </button>
+          )}
+
+          {isSchool && (
+            <Link
+              to={buildPath("roll-numbers")}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center px-5 py-3.5 bg-emerald-50 hover:bg-emerald-100 active:bg-emerald-200 text-emerald-800 border border-emerald-200 rounded-xl font-bold text-sm sm:text-base shadow-2xs active:scale-[0.98] transition-all cursor-pointer touch-target"
+            >
+              <Hash className="h-4 w-4 mr-1.5 text-emerald-700" />
+              રોલ નંબર
+            </Link>
+          )}
         </div>
 
         {/* Preview Section */}
@@ -657,7 +798,12 @@ const Dashboard = () => {
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[11px] border-b border-slate-200">
                         <tr>
-                          <th className="p-3 pl-4">વિદ્યાર્થી નામ</th>
+                          {isSchool && (
+                            <th className="p-3 pl-4 w-20 text-center">રોલ નં.</th>
+                          )}
+                          <th className={`p-3 ${isSchool ? "" : "pl-4"}`}>
+                            વિદ્યાર્થી નામ
+                          </th>
                           <th className="p-3">વિષય</th>
                           <th className="p-3">મેળવેલ ગુણ</th>
                           <th className="p-3 pr-4 text-right">સ્થિતિ</th>
@@ -665,8 +811,13 @@ const Dashboard = () => {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {rows.map((row, i) => (
-                          <tr key={i} className="hover:bg-slate-50/50">
-                            <td className="p-3 pl-4 font-semibold text-slate-900">
+                          <tr key={row.studentId || i} className="hover:bg-slate-50/50">
+                            {isSchool && (
+                              <td className="p-3 pl-4 text-center font-bold text-slate-700">
+                                {formatRollNumber(row.rollNumber)}
+                              </td>
+                            )}
+                            <td className={`p-3 font-semibold text-slate-900 ${isSchool ? "" : "pl-4"}`}>
                               {row.name}
                             </td>
                             <td className="p-3 text-slate-600">{row.subject}</td>

@@ -22,6 +22,9 @@ import API from "../api/api";
 import EditStudentModal from "../components/EditStudentModal";
 import DeleteConfirmationModal from "../components/DeleteConfirmationModal";
 import { getGujaratiErrorMessage, gujaratiToast } from "../utils/gujaratiMessages";
+import { formatRollNumber } from "../utils/pdfUtils";
+import { useOrg } from "../context/OrgContext";
+import OrgSwitcher from "../components/OrgSwitcher";
 
 const AVATAR_GRADIENTS = [
   "from-blue-500 to-indigo-600 text-white shadow-blue-500/25",
@@ -43,6 +46,8 @@ const getAvatarGradient = (name = "") => {
 const StudentProfile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { orgType, buildPath } = useOrg();
+  const isSchool = orgType === "school";
 
   const [student, setStudent] = useState(null);
   const [history, setHistory] = useState([]);
@@ -79,10 +84,15 @@ const StudentProfile = () => {
   const handleSaveEdit = async (updatedData) => {
     setActionLoading(true);
     try {
-      const res = await API.put(`/students/${updatedData._id}`, {
+      const payload = {
         name: updatedData.name,
         standard: updatedData.standard,
-      });
+      };
+      if (isSchool) {
+        payload.rollNumber = updatedData.rollNumber;
+      }
+
+      const res = await API.put(`/students/${updatedData._id}`, payload);
 
       setStudent(res.data);
       toast.success(gujaratiToast.studentUpdated);
@@ -102,7 +112,7 @@ const StudentProfile = () => {
       await API.delete(`/students/${id}`);
       toast.success(gujaratiToast.studentDeleted(student?.name));
       setIsDeleteOpen(false);
-      navigate("/students");
+      navigate(buildPath("students"));
     } catch (err) {
       console.error(err);
       toast.error(getGujaratiErrorMessage(err));
@@ -208,7 +218,7 @@ const StudentProfile = () => {
             {error || "વિનંતી કરેલ વિદ્યાર્થીનો રેકોર્ડ ઉપલબ્ધ નથી અથવા ડિલીટ થઈ ગયો છે."}
           </p>
           <Link
-            to="/students"
+            to={buildPath("students")}
             className="inline-flex items-center justify-center w-full px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl transition-all shadow-sm shadow-indigo-200"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
@@ -226,13 +236,16 @@ const StudentProfile = () => {
       <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
         {/* Navigation & Action Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <Link
-            to="/students"
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-2xs active:scale-[0.98] w-fit"
-          >
-            <ArrowLeft className="h-4 w-4 text-slate-500" />
-            <span>વિદ્યાર્થી યાદી (Back to Students)</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to={buildPath("students")}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-2xs active:scale-[0.98] w-fit"
+            >
+              <ArrowLeft className="h-4 w-4 text-slate-500" />
+              <span>વિદ્યાર્થી યાદી (Back to Students)</span>
+            </Link>
+            <OrgSwitcher compact />
+          </div>
 
           {/* Quick Actions (Mobile Optimized) */}
           <div className="flex items-center gap-2">
@@ -276,6 +289,11 @@ const StudentProfile = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm text-slate-600">
+                    {isSchool && (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                        રોલ નં. {formatRollNumber(student.rollNumber)}
+                      </span>
+                    )}
                     <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-bold border border-indigo-100">
                       <GraduationCap className="h-3.5 w-3.5 mr-1" />
                       {student.standard}

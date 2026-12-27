@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from "react";
-import { User, Book, Edit3, X, Save, ChevronDown } from "lucide-react";
+import { User, Book, Edit3, X, Save, ChevronDown, Hash } from "lucide-react";
 import toast from "react-hot-toast";
 import { useStandards } from "../context/StandardContext";
+import { useOrg } from "../context/OrgContext";
 import { getGujaratiErrorMessage, gujaratiToast } from "../utils/gujaratiMessages";
+
+const isValidWholeNumber = (val) => {
+  const s = String(val ?? "").trim();
+  if (!/^\d+$/.test(s)) return false;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n >= 1;
+};
 
 const EditStudentModal = ({
   isOpen,
@@ -11,15 +19,23 @@ const EditStudentModal = ({
   student = null,
   loading = false,
 }) => {
+  const { orgType } = useOrg();
+  const isSchool = orgType === "school";
   const { standardNames } = useStandards();
   const [name, setName] = useState("");
   const [standard, setStandard] = useState("");
+  const [rollNumber, setRollNumber] = useState("");
 
   // Sync state whenever student changes or modal opens
   useEffect(() => {
     if (student && isOpen) {
       setName(student.name || "");
       setStandard(student.standard || "");
+      setRollNumber(
+        typeof student.rollNumber === "number" && Number.isFinite(student.rollNumber)
+          ? String(student.rollNumber)
+          : ""
+      );
     }
   }, [student, isOpen]);
 
@@ -49,18 +65,35 @@ const EditStudentModal = ({
       return;
     }
 
+    if (isSchool && !isValidWholeNumber(rollNumber)) {
+      toast.error("રોલ નંબર 1 અથવા તેથી મોટો પૂર્ણાંક હોવો જોઈએ");
+      return;
+    }
+
+    const nextRoll = isSchool ? Number(String(rollNumber).trim()) : undefined;
+    const prevRoll =
+      typeof student.rollNumber === "number" ? student.rollNumber : null;
+
     // Check if there are actual changes
-    if (name.trim() === student.name && standard === student.standard) {
+    if (
+      name.trim() === student.name &&
+      standard === student.standard &&
+      (!isSchool || nextRoll === prevRoll)
+    ) {
       onClose();
       return;
     }
 
     try {
-      await onSave({
+      const payload = {
         _id: student._id,
         name: name.trim(),
         standard,
-      });
+      };
+      if (isSchool) {
+        payload.rollNumber = nextRoll;
+      }
+      await onSave(payload);
     } catch (err) {
       toast.error(getGujaratiErrorMessage(err));
     }
@@ -97,7 +130,9 @@ const EditStudentModal = ({
               વિદ્યાર્થીની વિગત સુધારો
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              નામ અથવા ધોરણ બદલવા માટે વિગતો સુધારો
+              {isSchool
+                ? "નામ, ધોરણ અથવા રોલ નંબર બદલવા માટે વિગતો સુધારો"
+                : "નામ અથવા ધોરણ બદલવા માટે વિગતો સુધારો"}
             </p>
           </div>
         </div>
@@ -149,7 +184,35 @@ const EditStudentModal = ({
             </div>
           </div>
 
-          {/* Action Buttons with Proper Sizing and Mobile Layout */}
+          {/* Roll Number Field (School Only) */}
+          {isSchool && (
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                રોલ નં. <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={rollNumber}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "" || /^\d+$/.test(val)) {
+                      setRollNumber(val);
+                    }
+                  }}
+                  placeholder="દા.ત. 1, 2, 3..."
+                  disabled={loading}
+                  className="w-full h-11 px-3.5 pl-10 border border-slate-300 rounded-xl text-sm font-medium focus:ring-4 focus:ring-blue-500/10 focus:border-blue-600 outline-none transition-all disabled:bg-slate-50 bg-white text-slate-800"
+                  required
+                />
+                <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons */}
           <div className="pt-3 flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 border-t border-slate-100 mt-5">
             <button
               type="button"
@@ -161,7 +224,12 @@ const EditStudentModal = ({
             </button>
             <button
               type="submit"
-              disabled={loading || !name.trim() || !standard}
+              disabled={
+                loading ||
+                !name.trim() ||
+                !standard ||
+                (isSchool && !isValidWholeNumber(rollNumber))
+              }
               className="w-full sm:w-auto h-11 inline-flex items-center justify-center px-5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-xs sm:text-sm transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer touch-target"
             >
               {loading ? (

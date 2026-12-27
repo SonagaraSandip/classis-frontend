@@ -4,6 +4,8 @@ import { CheckCircle, XCircle, Award } from "lucide-react";
 const StudentMarkRow = ({
   student,
   index,
+  isSchool = false,
+  inputRef = null,
   isAbsent,
   isSpecial,
   obtainedMarks,
@@ -13,11 +15,19 @@ const StudentMarkRow = ({
   customSubject = "",
   customTotal = "",
   onMarkChange,
+  onEnterNext,
   onToggleAbsent,
   onToggleSpecial,
   onCustomSubjectChange,
   onCustomTotalChange,
 }) => {
+  const displayNumber = isSchool
+    ? typeof student.rollNumber === "number" &&
+      Number.isFinite(student.rollNumber)
+      ? student.rollNumber
+      : "-"
+    : index + 1;
+
   return (
     <div
       className={`p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all ${
@@ -29,10 +39,13 @@ const StudentMarkRow = ({
       }`}
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-        {/* Student Name & Index */}
+        {/* Student Name & Index / Roll Number */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center text-xs sm:text-sm font-bold text-slate-700 flex-shrink-0">
-            {index + 1}
+          <div
+            className="h-9 min-w-[2.25rem] px-1.5 sm:h-10 sm:min-w-[2.5rem] rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center text-xs sm:text-sm font-bold text-slate-700 flex-shrink-0"
+            title={isSchool ? "રોલ નં." : undefined}
+          >
+            {displayNumber}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
@@ -66,6 +79,7 @@ const StudentMarkRow = ({
           {!isAbsent && (
             <div className="flex items-center gap-1.5">
               <input
+                ref={inputRef}
                 type="number"
                 placeholder="ગુણ"
                 value={
@@ -74,6 +88,12 @@ const StudentMarkRow = ({
                     : ""
                 }
                 onChange={(e) => onMarkChange(student._id, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onEnterNext?.(student._id);
+                  }
+                }}
                 min="0"
                 max={totalMarks || 100}
                 className="w-20 sm:w-24 h-10 px-2.5 text-center border border-slate-300 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-600 outline-none text-sm font-extrabold text-slate-900 bg-white shadow-2xs"

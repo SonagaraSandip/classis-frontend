@@ -53,19 +53,19 @@ const RecentTestHistory = ({
   return (
     <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-6 transition-all">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5 pb-3 border-b border-slate-100 flex-wrap">
-        <div className="flex items-center gap-2.5">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 flex-shrink-0">
-            <History className="h-5 w-5" />
+      <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 mb-4 sm:mb-5 pb-3 border-b border-slate-100">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+          <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 flex-shrink-0">
+            <History className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
-          <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center flex-wrap gap-x-2 gap-y-1 leading-tight">
               <span>છેલ્લા ૩ ટેસ્ટનો ઇતિહાસ</span>
-              <span className="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
                 Recent 3 Tests
               </span>
             </h2>
-            <p className="text-slate-500 text-xs">
+            <p className="text-slate-500 text-xs mt-0.5 leading-snug">
               તારીખ મુજબ ટેસ્ટ પ્રીવ્યૂ જુઓ અને PDF ડાઉનલોડ કરો
             </p>
           </div>
@@ -76,8 +76,9 @@ const RecentTestHistory = ({
           type="button"
           onClick={fetchHistory}
           disabled={loading}
-          className="h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-600 border border-slate-200/90 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 touch-target"
+          className="h-9 w-9 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-1.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-600 border border-slate-200/90 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex-shrink-0 touch-target"
           title="રીફ્રેશ કરો"
+          aria-label="રીફ્રેશ કરો"
         >
           <RotateCcw
             className={`h-3.5 w-3.5 ${loading ? "animate-spin text-indigo-600" : ""}`}

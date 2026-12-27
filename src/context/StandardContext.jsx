@@ -1,54 +1,70 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
 import API from "../api/api";
-import { subjectsByStandard as defaultSubjectsMap } from "../utils/subjectsByStandard";
 import toast from "react-hot-toast";
 import { getGujaratiErrorMessage } from "../utils/gujaratiMessages";
 
 const StandardContext = createContext(null);
 
-const getInitialStandards = () => {
+const getCacheKey = (orgType) => `cached_standards_${orgType}`;
+
+const getInitialStandards = (orgType) => {
+  if (!orgType) return [];
   try {
-    const cached = sessionStorage.getItem("cached_standards");
+    const cached = sessionStorage.getItem(getCacheKey(orgType));
     if (cached) {
       const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     // Ignore storage parse error
   }
-  return Object.entries(defaultSubjectsMap).map(([name, subjects], index) => ({
-    _id: `default_${index}_${encodeURIComponent(name)}`,
-    name,
-    subjects: Array.isArray(subjects) ? [...subjects] : [],
-    order: index,
-    isDefault: true,
-  }));
+  return [];
 };
 
-export const StandardProvider = ({ children }) => {
-  const [standardsList, setStandardsList] = useState(getInitialStandards);
+export const StandardProvider = ({ orgType, children }) => {
+  const [standardsList, setStandardsList] = useState(() =>
+    getInitialStandards(orgType)
+  );
   const [loading, setLoading] = useState(false);
 
-  // Fetch standards from API
+  const persistCache = useCallback(
+    (list) => {
+      if (!orgType) return;
+      try {
+        sessionStorage.setItem(getCacheKey(orgType), JSON.stringify(list));
+      } catch (e) {
+        // Ignore storage errors
+      }
+    },
+    [orgType]
+  );
+
+  // Fetch standards from API strictly scoped to orgType
   const fetchStandards = useCallback(async () => {
     const token = localStorage.getItem("token");
-    if (!token) return;
+    if (!token || !orgType) return;
 
     try {
       setLoading(true);
-      const res = await API.get("/standards");
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        setStandardsList(res.data);
-        try {
-          sessionStorage.setItem("cached_standards", JSON.stringify(res.data));
-        } catch (e) {}
-      }
+      const res = await API.get("/standards", {
+        headers: { "x-org-type": orgType },
+      });
+      const list = Array.isArray(res.data) ? res.data : [];
+      setStandardsList(list);
+      persistCache(list);
     } catch (err) {
       console.error("Error fetching standards:", err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [orgType, persistCache]);
 
   useEffect(() => {
     fetchStandards();
@@ -56,9 +72,6 @@ export const StandardProvider = ({ children }) => {
 
   // Derived map: { "ધોરણ 1": ["ગુજરાતી", "ગણિત", ...], ... }
   const subjectsByStandard = useMemo(() => {
-    if (standardsList.length === 0) {
-      return defaultSubjectsMap;
-    }
     const map = {};
     standardsList.forEach((std) => {
       map[std.name] = std.subjects || [];
@@ -66,7 +79,7 @@ export const StandardProvider = ({ children }) => {
     return map;
   }, [standardsList]);
 
-  // Derived array of standard names: ["બાલ મંદિર", "ધોરણ 1", ...]
+  // Derived array of standard names
   const standardNames = useMemo(() => {
     return Object.keys(subjectsByStandard);
   }, [subjectsByStandard]);
@@ -74,11 +87,19 @@ export const StandardProvider = ({ children }) => {
   // 1️⃣ Add New Standard
   const addStandard = async (name, initialSubjects = []) => {
     try {
-      const res = await API.post("/standards", {
-        name: name.trim(),
-        subjects: initialSubjects,
+      const res = await API.post(
+        "/standards",
+        {
+          name: name.trim(),
+          subjects: initialSubjects,
+        },
+        { headers: { "x-org-type": orgType } }
+      );
+      setStandardsList((prev) => {
+        const next = [...prev.filter((s) => s.name !== res.data.name), res.data];
+        persistCache(next);
+        return next;
       });
-      setStandardsList((prev) => [...prev.filter((s) => s.name !== res.data.name), res.data]);
       toast.success(`ધોરણ "${res.data.name}" સફળતાપૂર્વક ઉમેરાયું.`);
       return res.data;
     } catch (err) {
@@ -91,13 +112,23 @@ export const StandardProvider = ({ children }) => {
   // 2️⃣ Add Subject to Standard
   const addSubject = async (standardId, subjectName, standardName) => {
     try {
-      const res = await API.post(`/standards/${standardId}/subjects`, {
-        subject: subjectName.trim(),
-        standardName,
-      });
-      setStandardsList((prev) =>
-        prev.map((s) => (s._id === standardId || s.name === (standardName || res.data.name) ? res.data : s))
+      const res = await API.post(
+        `/standards/${standardId}/subjects`,
+        {
+          subject: subjectName.trim(),
+          standardName,
+        },
+        { headers: { "x-org-type": orgType } }
       );
+      setStandardsList((prev) => {
+        const next = prev.map((s) =>
+          s._id === standardId || s.name === (standardName || res.data.name)
+            ? res.data
+            : s
+        );
+        persistCache(next);
+        return next;
+      });
       toast.success(`વિષય "${subjectName}" સફળતાપૂર્વક ઉમેરાયો.`);
       return res.data;
     } catch (err) {
@@ -111,11 +142,18 @@ export const StandardProvider = ({ children }) => {
   const removeSubject = async (standardId, subjectName, standardName) => {
     try {
       const res = await API.delete(
-        `/standards/${standardId}/subjects/${encodeURIComponent(subjectName)}?standardName=${encodeURIComponent(standardName || "")}`
+        `/standards/${standardId}/subjects/${encodeURIComponent(subjectName)}?standardName=${encodeURIComponent(standardName || "")}`,
+        { headers: { "x-org-type": orgType } }
       );
-      setStandardsList((prev) =>
-        prev.map((s) => (s._id === standardId || s.name === (standardName || res.data.name) ? res.data : s))
-      );
+      setStandardsList((prev) => {
+        const next = prev.map((s) =>
+          s._id === standardId || s.name === (standardName || res.data.name)
+            ? res.data
+            : s
+        );
+        persistCache(next);
+        return next;
+      });
       toast.success(`વિષય "${subjectName}" દૂર કરવામાં આવ્યો.`);
       return res.data;
     } catch (err) {
@@ -128,8 +166,17 @@ export const StandardProvider = ({ children }) => {
   // 4️⃣ Delete Standard
   const deleteStandard = async (standardId, standardName) => {
     try {
-      await API.delete(`/standards/${standardId}?standardName=${encodeURIComponent(standardName || "")}`);
-      setStandardsList((prev) => prev.filter((s) => s._id !== standardId && s.name !== standardName));
+      await API.delete(
+        `/standards/${standardId}?standardName=${encodeURIComponent(standardName || "")}`,
+        { headers: { "x-org-type": orgType } }
+      );
+      setStandardsList((prev) => {
+        const next = prev.filter(
+          (s) => s._id !== standardId && s.name !== standardName
+        );
+        persistCache(next);
+        return next;
+      });
       toast.success(`ધોરણ "${standardName}" સફળતાપૂર્વક ડિલીટ થયું.`);
     } catch (err) {
       const msg = getGujaratiErrorMessage(err, "ધોરણ ડિલીટ કરવામાં સમસ્યા આવી.");

@@ -1,19 +1,32 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff, Lock, Shield, ArrowRight } from "lucide-react";
 import { toast } from "react-hot-toast";
 import API from "../api/api";
 import { getGujaratiErrorMessage, gujaratiToast } from "../utils/gujaratiMessages";
+
+const isSafeReturnPath = (path) =>
+  typeof path === "string" &&
+  /^\/(tuition|school)(\/|$|\?)|^\/select(\/|$|\?)/.test(path);
 
 const Login = () => {
   const [key, setKey] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      const target = isSafeReturnPath(location.state?.from)
+        ? location.state.from
+        : "/select";
+      navigate(target, { replace: true });
+      return;
+    }
     API.get("/health").catch(() => {});
-  }, []);
+  }, [navigate, location.state]);
 
   const submit = async (e) => {
     if (e) e.preventDefault();
@@ -29,7 +42,10 @@ const Login = () => {
       localStorage.setItem("token", res.data.token);
       localStorage.setItem("role", "teacher");
       toast.success(gujaratiToast.loginTeacherSuccess);
-      navigate("/dashboard");
+      const target = isSafeReturnPath(location.state?.from)
+        ? location.state.from
+        : "/select";
+      navigate(target, { replace: true });
     } catch (err) {
       toast.error(getGujaratiErrorMessage(err, gujaratiToast.invalidKey));
     } finally {

@@ -12,6 +12,7 @@ import {
   X,
   ChevronDown,
   Layers,
+  Hash,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import API from "../api/api";
@@ -19,7 +20,10 @@ import EditStudentModal from "../components/EditStudentModal";
 import DeleteConfirmationModal from "../components/DeleteConfirmationModal";
 import ManageStandardsModal from "../components/ManageStandardsModal";
 import { useStandards } from "../context/StandardContext";
+import { useOrg } from "../context/OrgContext";
+import OrgSwitcher from "../components/OrgSwitcher";
 import { getGujaratiErrorMessage, gujaratiToast } from "../utils/gujaratiMessages";
+import { compareStudentsByRoll, formatRollNumber } from "../utils/pdfUtils";
 
 const AVATAR_COLORS = [
   "bg-blue-100 text-blue-700 border-blue-200",
@@ -40,6 +44,8 @@ const getAvatarColor = (name = "") => {
 };
 
 const StudentList = () => {
+  const { orgType, buildPath } = useOrg();
+  const isSchool = orgType === "school";
   const { standardNames } = useStandards();
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
 
@@ -71,6 +77,12 @@ const StudentList = () => {
         grouped[s.standard].push(s);
       });
 
+      if (isSchool) {
+        Object.keys(grouped).forEach((std) => {
+          grouped[std].sort(compareStudentsByRoll);
+        });
+      }
+
       setStudents(grouped);
     } catch (err) {
       console.error(err);
@@ -84,10 +96,15 @@ const StudentList = () => {
   const handleSaveEdit = async (updatedData) => {
     setActionLoading(true);
     try {
-      const res = await API.put(`/students/${updatedData._id}`, {
+      const payload = {
         name: updatedData.name,
         standard: updatedData.standard,
-      });
+      };
+      if (isSchool) {
+        payload.rollNumber = updatedData.rollNumber;
+      }
+
+      const res = await API.put(`/students/${updatedData._id}`, payload);
 
       const updated = res.data;
 
@@ -96,12 +113,16 @@ const StudentList = () => {
         const next = { ...prev };
         const oldStd = editingStudent.standard;
         const newStd = updated.standard;
+        const sortList = (arr) =>
+          isSchool
+            ? [...arr].sort(compareStudentsByRoll)
+            : [...arr].sort((a, b) => a.name.localeCompare(b.name));
 
         if (oldStd === newStd) {
           if (next[oldStd]) {
-            next[oldStd] = next[oldStd]
-              .map((s) => (s._id === updated._id ? updated : s))
-              .sort((a, b) => a.name.localeCompare(b.name));
+            next[oldStd] = sortList(
+              next[oldStd].map((s) => (s._id === updated._id ? updated : s))
+            );
           }
         } else {
           if (next[oldStd]) {
@@ -113,9 +134,7 @@ const StudentList = () => {
           if (!next[newStd]) {
             next[newStd] = [];
           }
-          next[newStd] = [...next[newStd], updated].sort((a, b) =>
-            a.name.localeCompare(b.name)
-          );
+          next[newStd] = sortList([...next[newStd], updated]);
         }
 
         return next;
@@ -216,14 +235,15 @@ const StudentList = () => {
         <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="mb-3">
+              <div className="mb-3 flex flex-wrap items-center gap-2.5">
                 <Link
-                  to="/dashboard"
+                  to={buildPath()}
                   className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-2xs active:scale-[0.98]"
                 >
                   <ArrowLeft className="h-4 w-4 text-slate-500" />
                   <span>પાછા જાઓ (Back)</span>
                 </Link>
+                <OrgSwitcher />
               </div>
               <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 tracking-tight">
                 વિદ્યાર્થીઓની યાદી (Students Directory)
@@ -234,6 +254,15 @@ const StudentList = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+              {isSchool && (
+                <Link
+                  to={buildPath("roll-numbers")}
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 active:bg-emerald-200 text-emerald-800 border border-emerald-200/80 rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer touch-target"
+                >
+                  <Hash className="h-4 w-4 mr-1.5 flex-shrink-0 text-emerald-700" />
+                  <span>રોલ નંબર</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setIsManageModalOpen(true)}
@@ -244,7 +273,7 @@ const StudentList = () => {
                 <span>ધોરણ / વિષય</span>
               </button>
               <Link
-                to="/add-student"
+                to={buildPath("add-student")}
                 className="flex-1 sm:flex-none inline-flex items-center justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold rounded-xl transition-all text-xs sm:text-sm shadow-sm hover:shadow active:scale-[0.98] cursor-pointer touch-target"
               >
                 <UserPlus className="h-4 w-4 mr-1.5" />
@@ -352,7 +381,7 @@ const StudentList = () => {
                 : "હાલમાં આ વર્ગમાં કોઈ વિદ્યાર્થી ઉમેરાયેલ નથી."}
             </p>
             <Link
-              to="/add-student"
+              to={buildPath("add-student")}
               className="inline-flex items-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition-colors"
             >
               <UserPlus className="h-4 w-4 mr-1.5" />
@@ -400,11 +429,16 @@ const StudentList = () => {
 
                             <div className="min-w-0 flex-1">
                               <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate hover:text-blue-600 transition-colors">
-                                <Link to={`/students/${student._id}`}>
+                                <Link to={buildPath(`students/${student._id}`)}>
                                   {student.name}
                                 </Link>
                               </h3>
-                              <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                              <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
+                                {isSchool && (
+                                  <span className="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                    રોલ નં. {formatRollNumber(student.rollNumber)}
+                                  </span>
+                                )}
                                 <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
                                   {student.standard}
                                 </span>
@@ -419,7 +453,7 @@ const StudentList = () => {
                           <div className="flex items-center justify-end gap-2 flex-wrap sm:flex-nowrap pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                             {/* View Profile Button */}
                             <Link
-                              to={`/students/${student._id}`}
+                              to={buildPath(`students/${student._id}`)}
                               className="flex-1 sm:flex-none inline-flex items-center justify-center px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-xl text-xs border border-blue-200/80 transition-all active:scale-[0.98] cursor-pointer touch-target"
                               title="પ્રોફાઇલ અને માર્ક્સ જુઓ"
                             >

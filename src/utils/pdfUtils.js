@@ -1,3 +1,28 @@
+export const hasNumericRoll = (student) =>
+  student &&
+  typeof student.rollNumber === "number" &&
+  Number.isFinite(student.rollNumber);
+
+export const formatRollNumber = (rollNumber) =>
+  typeof rollNumber === "number" && Number.isFinite(rollNumber)
+    ? String(rollNumber)
+    : "-";
+
+export const compareStudentsByRoll = (a, b) => {
+  const aHas = hasNumericRoll(a);
+  const bHas = hasNumericRoll(b);
+
+  if (aHas && bHas) {
+    if (a.rollNumber !== b.rollNumber) {
+      return a.rollNumber - b.rollNumber;
+    }
+    return String(a?.name || "").localeCompare(String(b?.name || ""), "gu-IN");
+  }
+  if (aHas) return -1;
+  if (bHas) return 1;
+  return String(a?.name || "").localeCompare(String(b?.name || ""), "gu-IN");
+};
+
 // Helper to compare and sort standards: "બાલ મંદિર" first, then Std 1, 2, 3, ..., 10
 export const compareStandards = (stdA = "", stdB = "") => {
   const a = String(stdA).trim();
@@ -25,7 +50,10 @@ export const compareStandards = (stdA = "", stdB = "") => {
 };
 
 // Convert raw marks → class-wise structure
-export const buildClassWiseDataWithAbsent = ({ tests = [], marks = [], students = [] }) => {
+export const buildClassWiseDataWithAbsent = (
+  { tests = [], marks = [], students = [] },
+  orgType = null
+) => {
   const result = {};
 
   const sortedTests = [...tests].sort((t1, t2) =>
@@ -40,6 +68,10 @@ export const buildClassWiseDataWithAbsent = ({ tests = [], marks = [], students 
       (student) => student.standard === standard
     );
 
+    if (orgType === "school") {
+      classStudents.sort(compareStudentsByRoll);
+    }
+
     classStudents.forEach((student) => {
       const mark = marks.find(
         (m) =>
@@ -53,6 +85,7 @@ export const buildClassWiseDataWithAbsent = ({ tests = [], marks = [], students 
 
       result[standard].push({
         studentId: student._id,
+        rollNumber: hasNumericRoll(student) ? student.rollNumber : null,
         name: student.name,
         subject: mark?.subject || "-",
         marks: mark

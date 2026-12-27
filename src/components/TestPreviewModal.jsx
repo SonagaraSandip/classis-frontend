@@ -13,8 +13,12 @@ import {
   Filter,
 } from "lucide-react";
 import API from "../api/api";
-import { buildClassWiseDataWithAbsent } from "../utils/pdfUtils";
+import {
+  buildClassWiseDataWithAbsent,
+  formatRollNumber,
+} from "../utils/pdfUtils";
 import { getGujaratiErrorMessage } from "../utils/gujaratiMessages";
+import { useOrg } from "../context/OrgContext";
 import toast from "react-hot-toast";
 
 const TestPreviewModal = ({
@@ -24,6 +28,8 @@ const TestPreviewModal = ({
   onDownloadPDF,
   downloadingPDF = false,
 }) => {
+  const { orgType, orgConfig } = useOrg();
+  const isSchool = orgType === "school";
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState({});
   const [searchQuery, setSearchQuery] = useState("");
@@ -59,7 +65,7 @@ const TestPreviewModal = ({
           setData({});
           return;
         }
-        setData(buildClassWiseDataWithAbsent(res.data));
+        setData(buildClassWiseDataWithAbsent(res.data, orgType));
       } catch (err) {
         if (isMounted) {
           toast.error(
@@ -76,7 +82,7 @@ const TestPreviewModal = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, testDate]);
+  }, [isOpen, testDate, orgType]);
 
   // Compute summary stats
   const stats = useMemo(() => {
@@ -176,7 +182,7 @@ const TestPreviewModal = ({
                   </span>
                 </div>
                 <p className="text-slate-300 text-xs sm:text-sm mt-0.5">
-                  {formatDateDisplay(testDate)} • જય માતાજી ટ્યુશન ક્લાસીસ
+                  {formatDateDisplay(testDate)} • {orgConfig.name}
                 </p>
               </div>
             </div>
@@ -353,7 +359,9 @@ const TestPreviewModal = ({
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[11px] border-b border-slate-200">
                       <tr>
-                        <th className="p-3 pl-4 w-12 text-center">#</th>
+                        <th className="p-3 pl-4 w-16 text-center">
+                          {isSchool ? "રોલ નં." : "#"}
+                        </th>
                         <th className="p-3">વિદ્યાર્થી નું નામ</th>
                         <th className="p-3">વિષય</th>
                         <th className="p-3">ગુણ (Marks)</th>
@@ -372,8 +380,8 @@ const TestPreviewModal = ({
                                 : "hover:bg-slate-50/70"
                             }`}
                           >
-                            <td className="p-3 pl-4 text-center font-bold text-slate-400">
-                              {idx + 1}
+                            <td className="p-3 pl-4 text-center font-bold text-slate-600">
+                              {isSchool ? formatRollNumber(row.rollNumber) : idx + 1}
                             </td>
                             <td className="p-3 font-bold text-slate-900">
                               {row.name}
